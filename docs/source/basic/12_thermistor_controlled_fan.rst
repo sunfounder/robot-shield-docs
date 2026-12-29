@@ -1,0 +1,320 @@
+.. include:: /index.rst
+   :start-after: start_hello_message
+   :end-before: end_hello_message
+
+12 Thermistor-Controlled Fan
+============================
+
+You've controlled a motor manually and sensed temperature digitally in earlier lessons. Now you'll connect the two to build an **automatic cooling system**: a temperature sensor that reads the room, and a fan that spins faster as it gets warmer — all without any human input. This is how your laptop's cooling fan, your car's radiator fan, and industrial temperature controllers work.
+
+In this lesson, you will learn to:
+
+* Read an **NTC thermistor** — an analog temperature sensor whose resistance changes with heat
+* Convert an ``analogRead()`` voltage into a resistance, then into a temperature in °C
+* Combine a temperature sensor with a DC motor to create a **closed-loop control system**
+* Use ``math.h`` and the ``log()`` function for temperature calculation
+
+1. Setup
+--------
+
+**What You Need**
+
+* 1 × Arduino UNO Q
+* 1 × Robot Shield
+* 1 × Power Pack (battery pack)
+* 1 × USB-C cable
+* 1 × Breadboard
+* 1 × Thermistor
+* 1 × 10kΩ resistor
+* 1 × DC motor
+* 1 × Fan blade
+* Several jumper wires
+
+**Software Requirements**
+
+This project uses no external libraries — the sketch only uses the built-in Arduino framework.
+
+**Wiring Diagram**
+
+Connect the motor to the Robot Shield's **M0** terminal (inputs **IN1 on D2**, **IN2 on D3**); place the thermistor — the small black bead with two leads, which has **no polarity** — between **A1** and **3V3**, with the 10kΩ resistor (color bands Brown–Black–Orange–Gold) between **A1** and GND; and avoid bending the thermistor's leads repeatedly at the body, as the bead is fragile.
+
+.. image:: /img/wiring/wiring_thermistor_fan.png
+   :width: 600
+   :align: center
+
+2. Run the App
+--------------
+
+**Import and Run the Code**
+
+All code for this course is provided as ``.zip`` files that you can import directly into App Lab.
+
+#. Download :download:`12 Thermistor-Controlled Fan.zip <https://github.com/sunfounder/unoq-ai-kit/releases/latest/download/12.Thermistor-Controlled.Fan.zip>`.
+#. In App Lab, go to **Apps** → **Create new app** → **Import App** → **Import from Computer**, and open the package you downloaded.
+#. With the app open, click the **Run** button (▶) in the top-right corner.
+
+   .. image:: /img/app_run.png
+      :width: 500
+
+
+#. Wait a few seconds for the upload to finish, then open the **Serial Monitor** (📊). You should see temperature readings and motor power levels. Gently pinch the thermistor bead between your fingers — the temperature should rise, and the fan should start spinning. Let go and watch it cool down and stop.
+
+**The Sketch (sketch.ino)**
+
+Now that you've seen the automatic cooling system respond to your body heat, let's look at the sketch file.
+
+.. code-block:: cpp
+   :linenos:
+
+   /*
+    * Reads an NTC thermistor and adjusts motor speed based on temperature.
+    *
+    * Thermistor: A1
+    * Motor on the Robot Shield's M0 terminal:
+    *   IN1 -> D2 (PWM)
+    *   IN2 -> D3 (PWM)
+    */
+
+   #include <math.h>
+
+   const int tempPin = A1;                  // Thermistor on analog pin A1
+   const int MOTOR_IN1_PIN = 2;             // Motor input 1 (PWM)
+   const int MOTOR_IN2_PIN = 3;             // Motor input 2 (PWM)
+
+   // NTC thermistor parameters (Beta model)
+   const float beta = 3950.0;              // Beta coefficient for this thermistor
+   const float seriesResistor = 10000.0;   // 10k ohm fixed resistor
+   const float nominalResistance = 10000.0; // Thermistor resistance at 25°C
+   const float nominalTemp = 25.0 + 273.15; // 25°C in Kelvin
+
+   void setup() {
+       Serial.begin(115200);
+
+       pinMode(MOTOR_IN1_PIN, OUTPUT);
+       pinMode(MOTOR_IN2_PIN, OUTPUT);
+       analogWrite(MOTOR_IN1_PIN, 0);       // Motor starts OFF
+       analogWrite(MOTOR_IN2_PIN, 0);       // IN2 stays low → fan blows forward
+
+       Serial.println("=== Temperature Controlled Motor ===");
+   }
+
+   void loop() {
+       int adcValue = analogRead(tempPin);  // Read thermistor voltage (0–1023)
+
+       // Step 1: Calculate thermistor resistance
+       float resistance = (1023.0 / adcValue - 1.0) * seriesResistor;
+
+       // Step 2: Convert resistance to temperature (Beta equation)
+       float tempC = 1.0 / (log(resistance / nominalResistance) / beta
+                      + 1.0 / nominalTemp) - 273.15;
+
+       // Step 3: Map temperature to motor power
+       int power;
+       if (tempC < 25) {
+           power = 0;                       // Below 25°C: fan OFF
+       } else if (tempC > 50) {
+           power = 100;                     // Above 50°C: fan at MAX
+       } else {
+           power = map((int)tempC, 25, 50, 20, 100);  // Smooth range
+       }
+
+       // Convert 0-100% to the 0-255 PWM range (IN2 stays 0 → forward)
+       analogWrite(MOTOR_IN1_PIN, map(power, 0, 100, 0, 255));
+       analogWrite(MOTOR_IN2_PIN, 0);
+
+       Serial.print("Temperature: ");
+       Serial.print(tempC, 1);              // Print with 1 decimal place
+       Serial.print(" *C    Motor Power: ");
+       Serial.print(power);
+       Serial.println("%");
+
+       delay(500);
+   }
+
+**How it Works**
+
+This lesson brings together analog sensing, mathematical conversion, and motor control into a single automatic system. The code has three stages: read → calculate → act:
+
+.. code-block:: text
+
+   setup() → runs once at startup:
+       Start Serial Monitor
+       Set motor inputs IN1 (D2) and IN2 (D3) to 0 (fan starts off)
+       Print startup message
+
+   loop() → runs over and over forever:
+       Read thermistor voltage on A1 (0–1023)
+       Step 1: Convert ADC value → resistance (ohms)
+       Step 2: Convert resistance → temperature (°C) using Beta equation
+       Step 3: Convert temperature → motor power (0–100%)
+       Convert power percentage → PWM value (0–255), write to IN1 (D2)
+       Print temperature and power to Serial Monitor
+       Wait 500ms, then repeat
+
+#. Library Include and Thermistor Constants
+
+   - The ``<math.h>`` library provides the ``log()`` function needed for the temperature calculation
+   - ``beta`` (3950) describes how rapidly the thermistor's resistance changes with temperature
+   - ``seriesResistor`` (10kΩ) is the fixed resistor on the breadboard, and ``nominalResistance`` (10kΩ) is the thermistor's resistance at 25°C
+
+   .. code-block:: arduino
+
+      #include <math.h>
+
+      const float beta = 3950.0;
+      const float seriesResistor = 10000.0;
+      const float nominalResistance = 10000.0;
+      const float nominalTemp = 25.0 + 273.15;
+
+#. Step 1: Converting the ADC Reading to Resistance
+
+   - The ADC reading (0–1023) comes from the voltage divider formed by the thermistor and the 10kΩ fixed resistor
+   - This formula reverses the voltage divider equation to recover the thermistor's resistance in ohms
+   - If ``adcValue`` reads 512 (half of 1023), the thermistor resistance equals the series resistor — about 10kΩ at room temperature
+
+   .. code-block:: arduino
+
+      int adcValue = analogRead(tempPin);
+      float resistance = (1023.0 / adcValue - 1.0) * seriesResistor;
+
+#. Step 2: Converting Resistance to Temperature with the Beta Equation
+
+   - ``log()`` calculates the natural logarithm of the resistance ratio, and the Beta equation converts that into a temperature
+   - The result is in Kelvin; subtracting 273.15 gives degrees Celsius
+   - The key idea is simple: resistance goes in, and temperature in °C comes out — every thermistor-based thermometer uses this same math
+
+   .. code-block:: arduino
+
+      float tempC = 1.0 / (log(resistance / nominalResistance) / beta
+                     + 1.0 / nominalTemp) - 273.15;
+
+#. Step 3: Mapping Temperature to Motor Power
+
+   - Three temperature zones control the fan: below 25°C the fan stays off, above 50°C it runs at maximum
+   - Between 25°C and 50°C, ``map()`` scales the power smoothly — the warmer it gets, the faster the fan spins
+   - This three-zone approach gives a natural feel: silent when cool, proportional response in the active range, and full blast when hot
+   - The motor's **IN2 (D3)** is held at 0 in ``setup()`` so the fan always blows forward; the **IN1 (D2)** pin carries the speed
+
+   .. code-block:: arduino
+
+      if (tempC < 25) {
+          power = 0;
+      } else if (tempC > 50) {
+          power = 100;
+      } else {
+          power = map((int)tempC, 25, 50, 20, 100);
+      }
+
+      analogWrite(motorPwmPin, map(power, 0, 100, 0, 255));
+
+   - ``map(power, 0, 100, 0, 255)`` converts the percentage into the 0–255 range that ``analogWrite()`` uses — the same PWM speed control you used for the motor earlier
+
+**Understanding the Thermistor Math (Simplified)**
+
+If the formula seems complicated, here is the simplified version of what happens:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 20 40 40
+
+   * - Step
+     - What Happens
+     - Formula (simplified)
+   * - 1
+     - Read the voltage at A1
+     - ``analogRead(A1)`` → 0–1023
+   * - 2
+     - Calculate thermistor resistance from the voltage
+     - ``R = 10kΩ × (1023 / reading − 1)``
+   * - 3
+     - Convert resistance to temperature using the Beta equation
+     - ``T = 1 / (ln(R/10kΩ) / 3950 + 1/298.15) − 273.15``
+   * - 4
+     - Map temperature to motor power (25–50°C → 20–100%)
+     - ``map(temp, 25, 50, 20, 100)``
+
+Every NTC thermistor application follows these same four steps. The parameters (beta, nominal resistance, series resistor) change based on the specific components, but the pattern is universal.
+
+3. Experiment
+-------------
+
+**Adjust the Temperature Thresholds**
+
+Try changing the temperature range and observe how the fan responds:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Threshold Change
+     - Effect
+   * - ``25`` → ``20``, ``50`` → ``40``
+     - Fan activates at a lower temperature — more aggressive cooling
+   * - ``25`` → ``30``, ``50`` → ``60``
+     - Fan activates at a higher temperature — lets the room get warmer before cooling
+   * - ``if (tempC < 25) power = 0`` → ``power = 20``
+     - Fan never fully stops — always runs at minimum 20% (like a PC's always-on fan)
+   * - ``map((int)tempC, 25, 50, 20, 100)`` → ``map((int)tempC, 25, 50, 100, 20)``
+     - Reversed: fan slows down as temperature rises (not useful, but shows how ``map()`` direction works)
+
+
+**Challenge: Cold Mode — Heater Simulation**
+
+Reverse the system: make the motor spin when the temperature is **below** a threshold (simulating a heater that turns on when it's cold). Map the motor speed so it's fastest at the coldest temperature.
+
+.. dropdown:: Click to reveal solution
+   :open:
+
+   .. code-block:: cpp
+
+      // Replace the power calculation in loop() with:
+      int power;
+      if (tempC > 35) {
+          power = 0;                            // Warm → heater OFF
+      } else if (tempC < 15) {
+          power = 100;                          // Cold → heater at MAX
+      } else {
+          power = map((int)tempC, 15, 35, 100, 0);  // Colder = faster
+      }
+
+      // The map() output range is reversed (100 → 0):
+      // tempC = 15 → power = 100 (coldest → fastest)
+      // tempC = 35 → power = 0   (warmest → off)
+
+   This inverts the system logic — same components, opposite behavior. Try breathing cold air on the thermistor (blow gently) to see the fan activate. This is how a thermostat-controlled heater works: the colder it gets, the harder it works.
+
+4. Troubleshooting
+------------------
+
+**Motor does not spin, even when the thermistor feels warm**
+
+* **Cause:** The temperature isn't exceeding 25°C, or the thermistor circuit is wired incorrectly.
+* **Solution:** Open the Serial Monitor — if the temperature reads below 25°C, pinch the thermistor firmly to warm it past the threshold. If the temperature reads 0°C or a negative number, check the voltage divider wiring: thermistor between GND and A1, 10kΩ resistor between A1 and 3.3V. Verify the motor is connected to the M0 terminal on the Robot Shield, with its IN1 wire on D2 and IN2 wire on D3.
+
+**Temperature readings are way off (0°C, 100°C, or negative)**
+
+* **Cause:** The thermistor and resistor are swapped in the voltage divider, or the wrong resistor value is used.
+* **Solution:** The thermistor should connect GND → A1, and the 10kΩ resistor should connect A1 → 3.3V. Swapping them inverts the voltage divider behavior. Double-check the resistor is 10kΩ (Brown-Black-Orange), not 220Ω (Red-Red-Brown).
+
+**Temperature changes very slowly or not at all**
+
+* **Cause:** The thermistor bead has high thermal mass, or the ``delay(500)`` is too short to see changes.
+* **Solution:** The thermistor bead takes a few seconds to respond to temperature changes — it's not instant like a button. Pinch it firmly and wait 3–5 seconds for the reading to stabilize. The small bead size means it responds faster than a large sensor, but still not instantly.
+
+**Motor runs at full speed regardless of temperature**
+
+* **Cause:** The ``map()`` range doesn't match the actual temperature range, or the threshold logic is incorrect.
+* **Solution:** Check the Serial Monitor for the actual temperature values. If room temperature is already reading above 50°C, there's a wiring or calculation error — see the previous troubleshooting item. If temperatures look correct, verify the ``if/else if`` thresholds are in the right order.
+
+5. Summary
+----------
+
+You've built a complete automatic control system — a sensor that reads the environment and an actuator that responds without any human intervention. In this lesson, you learned:
+
+* How an NTC thermistor changes resistance with temperature — hotter → lower resistance
+* How a voltage divider converts resistance into a voltage that ``analogRead()`` can measure
+* How the Beta parameter equation converts resistance to temperature in °C using ``log()``
+* How to combine sensor input with motor output to create a **closed-loop control system**
+* How to set thresholds and use ``map()`` to create smooth, proportional responses
+
+This is the same control loop used in server room cooling, 3D printer heated beds, and automotive engine management — sense, calculate, act. In the next lesson, you'll explore dual-axis analog input with a **joystick**, controlling servo position with intuitive, two-dimensional hand movements.
